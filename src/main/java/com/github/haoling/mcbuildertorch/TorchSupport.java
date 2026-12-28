@@ -28,6 +28,14 @@ public final class TorchSupport {
             this.task = task;
         }
 
+        public java.util.List<BlockPos> skippedPositions() {
+            return task.skippedPositions();
+        }
+
+        public String targetsText() {
+            return task.targetsText();
+        }
+
         public String summary() {
             return task.summary();
         }
@@ -48,11 +56,12 @@ public final class TorchSupport {
     }
 
     /** 工事中: 設計図で空気と決まっている場所の、暗い所。 */
-    public static Run planDuring(Level level, TorchPlanner.Box box, Blueprint blueprint, BlockPos min, BlockPos from) {
+    public static Run planDuring(Level level, TorchPlanner.Box box, Blueprint blueprint, BlockPos min, BlockPos from,
+            java.util.Set<Long> exclude) {
         Map<BlockPos, BlockInfo> info = blueprint.getBlockInfoAsMap();
         Predicate<BlockPos> airInBlueprint = pos -> {
             BlockInfo bi = info.get(pos.subtract(min));
-            return bi != null && bi.getState().isAir();
+            return bi != null && bi.getState().isAir() && !exclude.contains(pos.asLong());
         };
         int reserve = 0;
         for (BlockInfo bi : info.values()) {

@@ -53,6 +53,8 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     private long mcbtNextDuringCheck;
     @Unique
     private long mcbtAfterDeadline;
+    @Unique
+    private final java.util.Set<Long> mcbtSkipped = new java.util.HashSet<>();
 
     protected StructureAiMixin(J job) {
         super(job);
@@ -82,10 +84,10 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
             Blueprint bp = structurePlacer.getB().getBluePrint();
             BlockPos min = structurePlacer.getB().getCenterPos().subtract(bp.getPrimaryBlockOffset());
             TorchPlanner.Box box = TorchSupport.box(min, bp.getSizeX(), bp.getSizeY(), bp.getSizeZ());
-            TorchSupport.Run run = TorchSupport.planDuring(worker.level(), box, bp, min, worker.blockPosition());
+            TorchSupport.Run run = TorchSupport.planDuring(worker.level(), box, bp, min, worker.blockPosition(), mcbtSkipped);
             if (run != null) {
                 mcbtRun = run;
-                TorchSupport.info("工事中の松明の作業を始めます（段階 {}、{}）", stage, run.summary());
+                TorchSupport.info("工事中の松明の作業を始めます（段階 {}、{}、場所 {}）", stage, run.summary(), run.targetsText());
                 cir.setReturnValue(TorchState.DURING);
             }
         } catch (Throwable t) {
@@ -98,6 +100,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     private void mcbt$rememberStructure(CallbackInfoReturnable<IAIState> cir) {
         mcbtFinishedBox = null;
         mcbtFinishedBlueprint = null;
+        mcbtSkipped.clear();
         if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
         if (structurePlacer == null || !structurePlacer.getB().hasBluePrint()) return;
         try {
@@ -140,6 +143,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         TorchSupport.Run before = mcbtRun;
         IAIState s = mcbt$step(AIWorkerState.BUILDING_STEP);
         if (s != null && before != null) {
+            for (BlockPos p : before.skippedPositions()) mcbtSkipped.add(p.asLong());
             TorchSupport.info("工事中の松明の作業が終わりました（{}）", before.summary());
             // 1 本も置けなかったときは、しばらく工事に専念する。
             if (before.placedCount() == 0) mcbtNextDuringCheck = worker.level().getGameTime() + 120 * 20L;

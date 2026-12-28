@@ -39,11 +39,26 @@ final class TorchTask {
     private int placed;
     private int removed;
     private int skipped;
+    private final List<BlockPos> skippedPositions = new java.util.ArrayList<>();
 
     TorchTask(List<Target> targets, int reserve, boolean waitForTorch) {
         this.targets = targets;
         this.reserve = reserve;
         this.waitForTorch = waitForTorch;
+    }
+
+    List<BlockPos> skippedPositions() {
+        return skippedPositions;
+    }
+
+    String targetsText() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < targets.size() && i < 8; i++) {
+            BlockPos p = targets.get(i).pos();
+            sb.append(i == 0 ? "" : " ").append(p.getX()).append(',').append(p.getY()).append(',').append(p.getZ());
+        }
+        if (targets.size() > 8) sb.append(" …");
+        return sb.toString();
     }
 
     int placedCount() {
@@ -66,6 +81,8 @@ final class TorchTask {
         BlockPos pos = target.pos();
         if (target.remove()) return stepRemove(worker, level, pos);
         if (!TorchPlanner.canPlace(level, pos)) {
+            skipped++;
+            TorchSupport.info("置けない（または、すでに明るい）ので飛ばします（{}, {}, {}）", pos.getX(), pos.getY(), pos.getZ());
             next();
             return Result.CONTINUE;
         }
@@ -83,6 +100,8 @@ final class TorchTask {
         if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
             if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) {
                 skipped++;
+                skippedPositions.add(pos);
+                TorchSupport.info("松明の場所へ着けなかったので飛ばします（{}, {}, {}）", pos.getX(), pos.getY(), pos.getZ());
                 next();
             }
             return Result.CONTINUE;
@@ -106,6 +125,8 @@ final class TorchTask {
         if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
             if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) {
                 skipped++;
+                skippedPositions.add(pos);
+                TorchSupport.info("松明の場所へ着けなかったので飛ばします（{}, {}, {}）", pos.getX(), pos.getY(), pos.getZ());
                 next();
             }
             return Result.CONTINUE;
