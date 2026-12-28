@@ -4,7 +4,7 @@ import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import com.minecolonies.api.inventory.InventoryCitizen;
 import com.minecolonies.core.entity.pathfinding.navigation.EntityNavigationUtils;
 import java.util.List;
-import java.util.function.IntConsumer;
+import java.util.function.BiConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -30,6 +30,8 @@ final class TorchTask {
 
     /** 設計図の松明のために取っておく数（これを超えた分だけ、使う）。 */
     private final int reserve;
+    /** 松明が無いとき、届くまで待つか（false なら、要求だけ出して、作業をやめる）。 */
+    private final boolean waitForTorch;
     private final List<Target> targets;
     private int index;
     private int walkSteps;
@@ -38,9 +40,14 @@ final class TorchTask {
     private int removed;
     private int skipped;
 
-    TorchTask(List<Target> targets, int reserve) {
+    TorchTask(List<Target> targets, int reserve, boolean waitForTorch) {
         this.targets = targets;
         this.reserve = reserve;
+        this.waitForTorch = waitForTorch;
+    }
+
+    int placedCount() {
+        return placed;
     }
 
     String summary() {
@@ -51,7 +58,7 @@ final class TorchTask {
         return targets.isEmpty();
     }
 
-    Result step(AbstractEntityCitizen worker, IntConsumer requestTorches) {
+    Result step(AbstractEntityCitizen worker, BiConsumer<Integer, Integer> requestTorches) {
         Level level = worker.level();
         if (index >= targets.size()) return Result.DONE;
 
@@ -65,7 +72,9 @@ final class TorchTask {
 
         boolean free = Config.FREE_TORCHES.get();
         if (!free && countTorches(worker.getInventoryCitizen()) <= reserve) {
-            requestTorches.accept(targets.size() - index + reserve);
+            // 要求は、「持ち物が reserve + 1 本に満たない」ときに作られる（持っているだけでは、要求が出ない）。
+            requestTorches.accept(targets.size() - index, reserve + 1);
+            if (!waitForTorch) return Result.DONE;
             if (++waitSteps > Config.WAIT_FOR_TORCH_SECONDS.get() * 20 / TICK_RATE) return Result.DONE;
             return Result.CONTINUE;
         }

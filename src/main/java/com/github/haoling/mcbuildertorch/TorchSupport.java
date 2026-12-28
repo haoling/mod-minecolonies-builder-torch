@@ -5,7 +5,7 @@ import com.ldtteam.structurize.util.BlockInfo;
 import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
 import java.util.List;
 import java.util.Map;
-import java.util.function.IntConsumer;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -33,7 +33,11 @@ public final class TorchSupport {
         }
 
         /** 作業が終わったら true。 */
-        public boolean step(AbstractEntityCitizen worker, IntConsumer requestTorches) {
+        public int placedCount() {
+            return task.placedCount();
+        }
+
+        public boolean step(AbstractEntityCitizen worker, BiConsumer<Integer, Integer> requestTorches) {
             return task.step(worker, requestTorches) == TorchTask.Result.DONE;
         }
     }
@@ -54,12 +58,12 @@ public final class TorchSupport {
         for (BlockInfo bi : info.values()) {
             if (TorchPruner.isTorch(bi.getState())) reserve++;
         }
-        return run(TorchPlanner.planInside(level, box, airInBlueprint, from), reserve);
+        return run(TorchPlanner.planInside(level, box, airInBlueprint, from), reserve, false);
     }
 
     /** 完成後: 枠の中の、暗い所。 */
     public static Run planAfter(Level level, TorchPlanner.Box box, BlockPos from) {
-        return run(TorchPlanner.planInside(level, box, pos -> true, from), 0);
+        return run(TorchPlanner.planInside(level, box, pos -> true, from), 0, true);
     }
 
     /** 完成後: 設計図に無くて、外しても暗くならない松明を外す。 */
@@ -74,14 +78,14 @@ public final class TorchSupport {
         if (targets.isEmpty()) return null;
         List<TorchTask.Target> list = new java.util.ArrayList<>();
         for (BlockPos t : targets) list.add(new TorchTask.Target(t, true));
-        return new Run(new TorchTask(list, 0));
+        return new Run(new TorchTask(list, 0, false));
     }
 
-    private static Run run(List<BlockPos> targets, int reserve) {
+    private static Run run(List<BlockPos> targets, int reserve, boolean waitForTorch) {
         if (targets.isEmpty()) return null;
         List<TorchTask.Target> list = new java.util.ArrayList<>();
         for (BlockPos t : targets) list.add(new TorchTask.Target(t, false));
-        return new Run(new TorchTask(list, reserve));
+        return new Run(new TorchTask(list, reserve, waitForTorch));
     }
 
     public static void info(String fmt, Object... args) {

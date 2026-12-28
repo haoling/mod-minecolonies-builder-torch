@@ -139,7 +139,11 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     private IAIState mcbt$stepDuring() {
         TorchSupport.Run before = mcbtRun;
         IAIState s = mcbt$step(AIWorkerState.BUILDING_STEP);
-        if (s != null && before != null) TorchSupport.info("工事中の松明の作業が終わりました（{}）", before.summary());
+        if (s != null && before != null) {
+            TorchSupport.info("工事中の松明の作業が終わりました（{}）", before.summary());
+            // 1 本も置けなかったときは、しばらく工事に専念する。
+            if (before.placedCount() == 0) mcbtNextDuringCheck = worker.level().getGameTime() + 120 * 20L;
+        }
         return s;
     }
 
@@ -185,7 +189,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         TorchSupport.Run run = mcbtRun;
         if (run == null) return next;
         try {
-            if (run.step(worker, n -> checkIfRequestForItemExistOrCreateAsync(new ItemStack(Items.TORCH), n, 1))) {
+            if (run.step(worker, (n, min) -> checkIfRequestForItemExistOrCreateAsync(new ItemStack(Items.TORCH), n, min))) {
                 mcbtRun = null;
                 return next;
             }
