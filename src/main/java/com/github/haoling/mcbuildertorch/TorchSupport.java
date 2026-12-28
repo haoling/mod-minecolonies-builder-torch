@@ -50,12 +50,16 @@ public final class TorchSupport {
             BlockInfo bi = info.get(pos.subtract(min));
             return bi != null && bi.getState().isAir();
         };
-        return run(TorchPlanner.planInside(level, box, airInBlueprint, from));
+        int reserve = 0;
+        for (BlockInfo bi : info.values()) {
+            if (TorchPruner.isTorch(bi.getState())) reserve++;
+        }
+        return run(TorchPlanner.planInside(level, box, airInBlueprint, from), reserve);
     }
 
     /** 完成後: 枠の中の、暗い所。 */
     public static Run planAfter(Level level, TorchPlanner.Box box, BlockPos from) {
-        return run(TorchPlanner.planInside(level, box, pos -> true, from));
+        return run(TorchPlanner.planInside(level, box, pos -> true, from), 0);
     }
 
     /** 完成後: 設計図に無くて、外しても暗くならない松明を外す。 */
@@ -70,14 +74,14 @@ public final class TorchSupport {
         if (targets.isEmpty()) return null;
         List<TorchTask.Target> list = new java.util.ArrayList<>();
         for (BlockPos t : targets) list.add(new TorchTask.Target(t, true));
-        return new Run(new TorchTask(list));
+        return new Run(new TorchTask(list, 0));
     }
 
-    private static Run run(List<BlockPos> targets) {
+    private static Run run(List<BlockPos> targets, int reserve) {
         if (targets.isEmpty()) return null;
         List<TorchTask.Target> list = new java.util.ArrayList<>();
         for (BlockPos t : targets) list.add(new TorchTask.Target(t, false));
-        return new Run(new TorchTask(list));
+        return new Run(new TorchTask(list, reserve));
     }
 
     public static void info(String fmt, Object... args) {

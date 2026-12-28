@@ -85,6 +85,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
             TorchSupport.Run run = TorchSupport.planDuring(worker.level(), box, bp, min, worker.blockPosition());
             if (run != null) {
                 mcbtRun = run;
+                TorchSupport.info("工事中の松明の作業を始めます（段階 {}、{}）", stage, run.summary());
                 cir.setReturnValue(TorchState.DURING);
             }
         } catch (Throwable t) {
@@ -136,7 +137,10 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
 
     @Unique
     private IAIState mcbt$stepDuring() {
-        return mcbt$step(AIWorkerState.BUILDING_STEP);
+        TorchSupport.Run before = mcbtRun;
+        IAIState s = mcbt$step(AIWorkerState.BUILDING_STEP);
+        if (s != null && before != null) TorchSupport.info("工事中の松明の作業が終わりました（{}）", before.summary());
+        return s;
     }
 
     @Unique

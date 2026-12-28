@@ -28,6 +28,8 @@ final class TorchTask {
     /** 1 か所ぶんの作業。remove が真なら松明を外す。 */
     record Target(BlockPos pos, boolean remove) {}
 
+    /** 設計図の松明のために取っておく数（これを超えた分だけ、使う）。 */
+    private final int reserve;
     private final List<Target> targets;
     private int index;
     private int walkSteps;
@@ -36,8 +38,9 @@ final class TorchTask {
     private int removed;
     private int skipped;
 
-    TorchTask(List<Target> targets) {
+    TorchTask(List<Target> targets, int reserve) {
         this.targets = targets;
+        this.reserve = reserve;
     }
 
     String summary() {
@@ -61,8 +64,8 @@ final class TorchTask {
         }
 
         boolean free = Config.FREE_TORCHES.get();
-        if (!free && countTorches(worker.getInventoryCitizen()) == 0) {
-            requestTorches.accept(targets.size() - index);
+        if (!free && countTorches(worker.getInventoryCitizen()) <= reserve) {
+            requestTorches.accept(targets.size() - index + reserve);
             if (++waitSteps > Config.WAIT_FOR_TORCH_SECONDS.get() * 20 / TICK_RATE) return Result.DONE;
             return Result.CONTINUE;
         }
