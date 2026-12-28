@@ -3,7 +3,6 @@ package com.github.haoling.mcbuildertorch.mixin;
 import com.github.haoling.mcbuildertorch.AfterWork;
 import com.github.haoling.mcbuildertorch.Config;
 import com.github.haoling.mcbuildertorch.TorchPlanner;
-import com.github.haoling.mcbuildertorch.TorchPruner;
 import com.github.haoling.mcbuildertorch.TorchState;
 import com.github.haoling.mcbuildertorch.TorchSupport;
 import com.ldtteam.structurize.blueprints.v1.Blueprint;
@@ -103,7 +102,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     private boolean mcbt$keepTorch(BlueprintPositionInfo info, BlockPos pos, IStructureHandler handler) {
         return Config.DURING.get() && !TorchSupport.isDisabled() && !mcbtRemoving
                 && info.getBlockInfo().getState().isAir() && info.getEntities().length == 0
-                && TorchPruner.isTorch(handler.getWorld().getBlockState(pos));
+                && TorchSupport.isTorch(handler.getWorld().getBlockState(pos));
     }
 
     /** 工事の 1 歩ごとに呼ばれる。一定間隔で、暗い所を調べて、あれば寄り道する。 */

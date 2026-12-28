@@ -50,6 +50,10 @@ public final class TorchSupport {
         }
     }
 
+    public static boolean isTorch(net.minecraft.world.level.block.state.BlockState state) {
+        return TorchPruner.isTorch(state);
+    }
+
     public static TorchPlanner.Box box(BlockPos min, int sizeX, int sizeY, int sizeZ) {
         return new TorchPlanner.Box(min.getX(), min.getY(), min.getZ(), min.getX() + sizeX, min.getY() + sizeY,
                 min.getZ() + sizeZ);
