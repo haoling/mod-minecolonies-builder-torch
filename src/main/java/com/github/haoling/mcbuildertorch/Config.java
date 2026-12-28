@@ -25,7 +25,7 @@ public final class Config {
                 .define("pruneAfter", true);
         MAX_REMOVALS_PER_RUN = b.comment("1 回の作業で外す松明の最大数。").defineInRange("maxRemovalsPerRun", 64, 1, 512);
         AFTER_MAX_SECONDS = b.comment("完成後の作業（置く・外す）全体にかける最長の時間（秒）。超えたら、残りをあきらめて待機に戻る。")
-                .defineInRange("afterMaxSeconds", 90, 5, 3600);
+                .defineInRange("afterMaxSeconds", 180, 5, 3600);
         FREE_TORCHES = b.comment("true なら、松明を持っていなくても置く（無料）。false なら、建築士の持ち物から使い、無ければ依頼を出す。")
                 .define("freeTorches", false);
         LIGHT_THRESHOLD = b.comment("ブロックの明るさがこの値より低い所に置く。大きいほど、松明が増える。")

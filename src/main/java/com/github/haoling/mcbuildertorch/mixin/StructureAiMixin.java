@@ -52,7 +52,13 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     @Unique
     private long mcbtNextDuringCheck;
     @Unique
-    private long mcbtAfterDeadline;
+    private TorchSupport.Run mcbtAfterRun;
+    /** 完成後の作業が残っているか。荷下ろしや食事で中断されても、待機に戻ったときに続きから再開する。 */
+    @Unique
+    private boolean mcbtAfterPending;
+    /** 完成後の作業に使える残り時間（tick）。中断されている間は減らさない。 */
+    @Unique
+    private int mcbtAfterTicksLeft;
     @Unique
     private boolean mcbtRemoving;
     @Unique
@@ -69,17 +75,20 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
         this.registerTargets(
                 new AITarget<IAIState>(TorchState.DURING, this::mcbt$stepDuring, TorchSupport.TICK_RATE),
-                new AITarget<IAIState>(TorchState.AFTER, this::mcbt$stepAfter, TorchSupport.TICK_RATE));
+                new AITarget<IAIState>(TorchState.AFTER, this::mcbt$stepAfter, TorchSupport.TICK_RATE),
+                // 元の IDLE（10 tick）と START_WORKING（20 tick）の処理より先に見るため、毎 tick にする。
+                new AITarget<IAIState>(AIWorkerState.IDLE, () -> mcbtAfterPending, this::mcbt$resumeAfter, 1),
+                new AITarget<IAIState>(AIWorkerState.START_WORKING, () -> mcbtAfterPending, this::mcbt$resumeAfter, 1));
     }
 
     /** 工事の 1 歩ごとに呼ばれる。一定間隔で、暗い所を調べて、あれば寄り道する。 */
     @Inject(method = "structureStep", at = @At("HEAD"), cancellable = true)
     private void mcbt$beforeStructureStep(CallbackInfoReturnable<IAIState> cir) {
         if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
-        if (!Config.DURING.get() || TorchSupport.isDisabled()) return;
         if (structurePlacer == null || !structurePlacer.getB().hasBluePrint()) return;
         BuildingProgressStage stage = structurePlacer.getB().getStage();
-        if (stage == BuildingProgressStage.REMOVE || stage == BuildingProgressStage.REMOVE_WATER) mcbtRemoving = true;
+        mcbtRemoving = stage == BuildingProgressStage.REMOVE || stage == BuildingProgressStage.REMOVE_WATER;
+        if (!Config.DURING.get() || TorchSupport.isDisabled()) return;
         if (stage == null || stage == BuildingProgressStage.CLEAR || stage == BuildingProgressStage.CLEAR_WATER
                 || stage == BuildingProgressStage.REMOVE || stage == BuildingProgressStage.REMOVE_WATER) return;
         long now = worker.level().getGameTime();
@@ -135,9 +144,12 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         boolean prune = Config.PRUNE.get() && bp != null && !mcbtWasRemoving;
         if (!place && !prune) return;
         try {
-            mcbtRun = place ? TorchSupport.planAfter(worker.level(), box, worker.blockPosition()) : null;
-            mcbtAfterDeadline = worker.level().getGameTime() + Config.AFTER_MAX_SECONDS.get() * 20L;
-            TorchSupport.info("完成後の作業を始めます（置く場所 {}、外す調査 {}）", mcbtRun == null ? "なし" : mcbtRun.summary(), prune);
+            mcbtAfterRun = place ? TorchSupport.planAfter(worker.level(), box, worker.blockPosition()) : null;
+            mcbtAfterTicksLeft = Config.AFTER_MAX_SECONDS.get() * 20;
+            mcbtAfterPending = true;
+            TorchSupport.info("完成後の作業を始めます（置く場所 {}、場所 {}、外す調査 {}）",
+                    mcbtAfterRun == null ? "なし" : mcbtAfterRun.summary(),
+                    mcbtAfterRun == null ? "なし" : mcbtAfterRun.targetsText(), prune);
             mcbtPruneBox = prune ? box : null;
             mcbtPruneBlueprint = prune ? bp : null;
             cir.setReturnValue(TorchState.AFTER);
@@ -154,46 +166,64 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
             for (BlockPos p : before.skippedPositions()) mcbtSkipped.add(p.asLong());
             TorchSupport.info("工事中の松明の作業が終わりました（{}）", before.summary());
             // 1 本も置けなかったときは、しばらく工事に専念する。
-            if (before.placedCount() == 0) mcbtNextDuringCheck = worker.level().getGameTime() + 120 * 20L;
+            if (before.placedCount() == 0) mcbtNextDuringCheck = worker.level().getGameTime() + 30 * 20L;
         }
         return s;
     }
 
     @Unique
+    private IAIState mcbt$resumeAfter() {
+        TorchSupport.info("中断されていた完成後の作業を再開します");
+        return TorchState.AFTER;
+    }
+
+    @Unique
     private IAIState mcbt$stepAfter() {
         // 置く作業 → 要らない松明を外す作業、の順に行う。
-        if (worker.level().getGameTime() > mcbtAfterDeadline) {
+        if (!mcbtAfterPending || TorchSupport.isDisabled()) return mcbt$endAfter();
+        mcbtAfterTicksLeft -= TorchSupport.TICK_RATE;
+        if (mcbtAfterTicksLeft <= 0) {
             TorchSupport.info("完成後の作業が時間切れなので、あきらめて待機に戻ります（{}）",
-                    mcbtRun == null ? "実行中なし" : mcbtRun.summary());
-            mcbtRun = null;
+                    mcbtAfterRun == null ? "実行中なし" : mcbtAfterRun.summary());
+            return mcbt$endAfter();
+        }
+        try {
+            if (mcbtAfterRun != null) {
+                if (!mcbt$runStep(mcbtAfterRun)) return null;
+                TorchSupport.info("完成後の作業が終わりました（{}）", mcbtAfterRun.summary());
+                mcbtAfterRun = null;
+            }
+            TorchPlanner.Box box = mcbtPruneBox;
+            Blueprint bp = mcbtPruneBlueprint;
             mcbtPruneBox = null;
             mcbtPruneBlueprint = null;
-            return AIWorkerState.IDLE;
-        }
-        if (mcbtRun != null) {
-            TorchSupport.Run before = mcbtRun;
-            IAIState s = mcbt$step(AIWorkerState.IDLE);
-            if (s == null) return null;
-            TorchSupport.info("完成後の作業が終わりました（{}）", before.summary());
-        }
-        TorchPlanner.Box box = mcbtPruneBox;
-        Blueprint bp = mcbtPruneBlueprint;
-        mcbtPruneBox = null;
-        mcbtPruneBlueprint = null;
-        if (box == null || bp == null || TorchSupport.isDisabled()) return AIWorkerState.IDLE;
-        try {
-            BlockPos min = new BlockPos(box.minX(), box.minY(), box.minZ());
-            TorchSupport.Run run = TorchSupport.planPrune(worker.level(), box, bp, min, worker.blockPosition());
-            if (run != null) {
-                TorchSupport.info("要らない松明を外します（{}）", run.summary());
-                mcbtRun = run;
-                return null;
+            if (box != null && bp != null) {
+                BlockPos min = new BlockPos(box.minX(), box.minY(), box.minZ());
+                mcbtAfterRun = TorchSupport.planPrune(worker.level(), box, bp, min, worker.blockPosition());
+                if (mcbtAfterRun != null) {
+                    TorchSupport.info("要らない松明を外します（{}、場所 {}）", mcbtAfterRun.summary(), mcbtAfterRun.targetsText());
+                    return null;
+                }
+                TorchSupport.info("外す松明はありませんでした");
             }
-            TorchSupport.info("外す松明はありませんでした");
         } catch (Throwable t) {
             TorchSupport.failed(t);
         }
+        return mcbt$endAfter();
+    }
+
+    @Unique
+    private IAIState mcbt$endAfter() {
+        mcbtAfterPending = false;
+        mcbtAfterRun = null;
+        mcbtPruneBox = null;
+        mcbtPruneBlueprint = null;
         return AIWorkerState.IDLE;
+    }
+
+    @Unique
+    private boolean mcbt$runStep(TorchSupport.Run run) {
+        return run.step(worker, (n, min) -> checkIfRequestForItemExistOrCreateAsync(new ItemStack(Items.TORCH), n, min));
     }
 
     @Unique
@@ -201,7 +231,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         TorchSupport.Run run = mcbtRun;
         if (run == null) return next;
         try {
-            if (run.step(worker, (n, min) -> checkIfRequestForItemExistOrCreateAsync(new ItemStack(Items.TORCH), n, min))) {
+            if (mcbt$runStep(run)) {
                 mcbtRun = null;
                 return next;
             }
