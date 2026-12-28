@@ -72,8 +72,8 @@ final class TorchTask {
 
         boolean free = Config.FREE_TORCHES.get();
         if (!free && countTorches(worker.getInventoryCitizen()) <= reserve) {
-            // 要求は、「持ち物が reserve + 1 本に満たない」ときに作られる（持っているだけでは、要求が出ない）。
-            requestTorches.accept(targets.size() - index, reserve + 1);
+            // 要求の個数は「持ち物に欲しい合計」（MineColonies が、持っている数を引く）。reserve + 1 本に満たないときだけ作られる。
+            requestTorches.accept(targets.size() - index + reserve, reserve + 1);
             if (!waitForTorch) return Result.DONE;
             if (++waitSteps > Config.WAIT_FOR_TORCH_SECONDS.get() * 20 / TICK_RATE) return Result.DONE;
             return Result.CONTINUE;
