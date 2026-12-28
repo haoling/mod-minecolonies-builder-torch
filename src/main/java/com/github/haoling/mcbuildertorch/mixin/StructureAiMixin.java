@@ -3,10 +3,13 @@ package com.github.haoling.mcbuildertorch.mixin;
 import com.github.haoling.mcbuildertorch.AfterWork;
 import com.github.haoling.mcbuildertorch.Config;
 import com.github.haoling.mcbuildertorch.TorchPlanner;
+import com.github.haoling.mcbuildertorch.TorchPruner;
 import com.github.haoling.mcbuildertorch.TorchState;
 import com.github.haoling.mcbuildertorch.TorchSupport;
 import com.ldtteam.structurize.blueprints.v1.Blueprint;
 import com.ldtteam.structurize.placement.StructurePlacer;
+import com.ldtteam.structurize.placement.structure.IStructureHandler;
+import com.ldtteam.structurize.util.BlueprintPositionInfo;
 import com.minecolonies.api.entity.ai.statemachine.AITarget;
 import com.minecolonies.api.entity.ai.statemachine.states.AIWorkerState;
 import com.minecolonies.api.entity.ai.statemachine.states.IAIState;
@@ -21,6 +24,7 @@ import net.minecraft.core.BlockPos;
 import com.minecolonies.api.util.Tuple;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.common.util.TriPredicate;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -39,6 +43,10 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         extends AbstractEntityAIInteract<J, B> implements AfterWork {
     @Shadow
     protected Tuple<StructurePlacer, BuildingStructureHandler<J, B>> structurePlacer;
+
+    /** 工事のどの段階でも、真になる場所には建築士が手を付けない（MineColonies の既存の判定）。 */
+    @Shadow
+    protected TriPredicate<BlueprintPositionInfo, BlockPos, IStructureHandler> DONT_TOUCH_PREDICATE;
 
     @Unique
     private TorchSupport.Run mcbtRun;
@@ -79,12 +87,23 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     @Inject(method = "<init>", at = @At("TAIL"))
     private void mcbt$registerTargets(J job, CallbackInfo ci) {
         if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
+        // 設計図で空気の所にある松明は、仕上げの段階などで建築士が消してしまい、置き直しの繰り返しになる。工事中は残す。
+        // 要らない分は、完成後の調査で外す。
+        TriPredicate<BlueprintPositionInfo, BlockPos, IStructureHandler> original = DONT_TOUCH_PREDICATE;
+        DONT_TOUCH_PREDICATE = (info, pos, handler) -> original.test(info, pos, handler) || mcbt$keepTorch(info, pos, handler);
         this.registerTargets(
                 new AITarget<IAIState>(TorchState.DURING, this::mcbt$stepDuring, TorchSupport.TICK_RATE),
                 new AITarget<IAIState>(TorchState.AFTER, this::mcbt$stepAfter, TorchSupport.TICK_RATE),
                 // 元の IDLE（10 tick）と START_WORKING（20 tick）の処理より先に見るため、毎 tick にする。
                 new AITarget<IAIState>(AIWorkerState.IDLE, () -> mcbtAfterPending, this::mcbt$resumeAfter, 1),
                 new AITarget<IAIState>(AIWorkerState.START_WORKING, () -> mcbtAfterPending, this::mcbt$resumeAfter, 1));
+    }
+
+    @Unique
+    private boolean mcbt$keepTorch(BlueprintPositionInfo info, BlockPos pos, IStructureHandler handler) {
+        return Config.DURING.get() && !TorchSupport.isDisabled() && !mcbtRemoving
+                && info.getBlockInfo().getState().isAir() && info.getEntities().length == 0
+                && TorchPruner.isTorch(handler.getWorld().getBlockState(pos));
     }
 
     /** 工事の 1 歩ごとに呼ばれる。一定間隔で、暗い所を調べて、あれば寄り道する。 */
