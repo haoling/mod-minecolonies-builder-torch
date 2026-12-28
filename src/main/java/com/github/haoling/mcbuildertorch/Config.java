@@ -6,6 +6,8 @@ public final class Config {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue DURING;
     public static final ModConfigSpec.BooleanValue AFTER;
+    public static final ModConfigSpec.BooleanValue PRUNE;
+    public static final ModConfigSpec.IntValue MAX_REMOVALS_PER_RUN;
     public static final ModConfigSpec.BooleanValue FREE_TORCHES;
     public static final ModConfigSpec.IntValue LIGHT_THRESHOLD;
     public static final ModConfigSpec.IntValue MAX_TORCHES_PER_RUN;
@@ -18,6 +20,9 @@ public final class Config {
         DURING = b.comment("工事中に、設計図で空気の所（床ができたあとの部屋の中など）の暗い所へ松明を置く。")
                 .define("during", true);
         AFTER = b.comment("完成後に、枠の中の暗い所へ松明を置く。").define("after", true);
+        PRUNE = b.comment("完成後に、設計図に無い松明のうち、外しても lightThreshold を下回る場所が増えないものを外す。")
+                .define("pruneAfter", true);
+        MAX_REMOVALS_PER_RUN = b.comment("1 回の作業で外す松明の最大数。").defineInRange("maxRemovalsPerRun", 64, 1, 512);
         FREE_TORCHES = b.comment("true なら、松明を持っていなくても置く（無料）。false なら、建築士の持ち物から使い、無ければ依頼を出す。")
                 .define("freeTorches", false);
         LIGHT_THRESHOLD = b.comment("ブロックの明るさがこの値より低い所に置く。大きいほど、松明が増える。")

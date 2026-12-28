@@ -12,6 +12,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
 /** 建築士 1 回ぶんの「松明を置く作業」。決めた場所を、1 か所ずつ歩いて回る。 */
@@ -24,12 +25,15 @@ final class TorchTask {
     /** 状態を呼ぶ間隔（ティック）。AITarget の tickRate と合わせる。 */
     static final int TICK_RATE = 5;
 
-    private final List<BlockPos> targets;
+    /** 1 か所ぶんの作業。remove が真なら松明を外す。 */
+    record Target(BlockPos pos, boolean remove) {}
+
+    private final List<Target> targets;
     private int index;
     private int walkSteps;
     private int waitSteps;
 
-    TorchTask(List<BlockPos> targets) {
+    TorchTask(List<Target> targets) {
         this.targets = targets;
     }
 
@@ -41,7 +45,9 @@ final class TorchTask {
         Level level = worker.level();
         if (index >= targets.size()) return Result.DONE;
 
-        BlockPos pos = targets.get(index);
+        Target target = targets.get(index);
+        BlockPos pos = target.pos();
+        if (target.remove()) return stepRemove(worker, level, pos);
         if (!TorchPlanner.canPlace(level, pos)) {
             next();
             return Result.CONTINUE;
@@ -67,6 +73,32 @@ final class TorchTask {
         }
         next();
         return Result.CONTINUE;
+    }
+
+    private Result stepRemove(AbstractEntityCitizen worker, Level level, BlockPos pos) {
+        if (!TorchPruner.isTorch(level.getBlockState(pos))) {
+            next();
+            return Result.CONTINUE;
+        }
+        if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
+            if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) next();
+            return Result.CONTINUE;
+        }
+        level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+        level.playSound(null, pos, SoundEvents.WOOD_BREAK, SoundSource.BLOCKS, 1.0f, 1.0f);
+        worker.swing(InteractionHand.MAIN_HAND);
+        if (!Config.FREE_TORCHES.get()) giveBack(worker.getInventoryCitizen(), level, pos);
+        next();
+        return Result.CONTINUE;
+    }
+
+    /** 外した松明は、建築士の持ち物に戻す（入らなければ、その場に落とす）。 */
+    private static void giveBack(InventoryCitizen inv, Level level, BlockPos pos) {
+        ItemStack rest = new ItemStack(Items.TORCH);
+        for (int i = 0; i < inv.getSlots() && !rest.isEmpty(); i++) {
+            rest = inv.insertItem(i, rest, false);
+        }
+        if (!rest.isEmpty()) Block.popResource(level, pos, rest);
     }
 
     private void next() {

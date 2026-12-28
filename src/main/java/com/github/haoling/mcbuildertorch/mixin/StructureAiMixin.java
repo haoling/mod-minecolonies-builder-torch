@@ -46,6 +46,10 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     @Unique
     private Blueprint mcbtFinishedBlueprint;
     @Unique
+    private TorchPlanner.Box mcbtPruneBox;
+    @Unique
+    private Blueprint mcbtPruneBlueprint;
+    @Unique
     private long mcbtNextDuringCheck;
 
     protected StructureAiMixin(J job) {
@@ -97,6 +101,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
             Blueprint bp = structurePlacer.getB().getBluePrint();
             BlockPos min = structurePlacer.getB().getCenterPos().subtract(bp.getPrimaryBlockOffset());
             mcbtFinishedBox = TorchSupport.box(min, bp.getSizeX(), bp.getSizeY(), bp.getSizeZ());
+            mcbtFinishedBlueprint = bp;
         } catch (Throwable t) {
             TorchSupport.failed(t);
         }
@@ -108,14 +113,18 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         mcbtNextDuringCheck = 0;
         if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
         TorchPlanner.Box box = mcbtFinishedBox;
+        Blueprint bp = mcbtFinishedBlueprint;
         mcbtFinishedBox = null;
-        if (box == null || !Config.AFTER.get() || TorchSupport.isDisabled()) return;
+        mcbtFinishedBlueprint = null;
+        if (box == null || TorchSupport.isDisabled()) return;
+        boolean place = Config.AFTER.get();
+        boolean prune = Config.PRUNE.get() && bp != null;
+        if (!place && !prune) return;
         try {
-            TorchSupport.Run run = TorchSupport.planAfter(worker.level(), box, worker.blockPosition());
-            if (run != null) {
-                mcbtRun = run;
-                cir.setReturnValue(TorchState.AFTER);
-            }
+            mcbtRun = place ? TorchSupport.planAfter(worker.level(), box, worker.blockPosition()) : null;
+            mcbtPruneBox = prune ? box : null;
+            mcbtPruneBlueprint = prune ? bp : null;
+            cir.setReturnValue(TorchState.AFTER);
         } catch (Throwable t) {
             TorchSupport.failed(t);
         }
@@ -128,7 +137,27 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
 
     @Unique
     private IAIState mcbt$stepAfter() {
-        return mcbt$step(AIWorkerState.IDLE);
+        // 置く作業 → 要らない松明を外す作業、の順に行う。
+        if (mcbtRun != null) {
+            IAIState s = mcbt$step(AIWorkerState.IDLE);
+            if (s == null) return null;
+        }
+        TorchPlanner.Box box = mcbtPruneBox;
+        Blueprint bp = mcbtPruneBlueprint;
+        mcbtPruneBox = null;
+        mcbtPruneBlueprint = null;
+        if (box == null || bp == null || TorchSupport.isDisabled()) return AIWorkerState.IDLE;
+        try {
+            BlockPos min = new BlockPos(box.minX(), box.minY(), box.minZ());
+            TorchSupport.Run run = TorchSupport.planPrune(worker.level(), box, bp, min, worker.blockPosition());
+            if (run != null) {
+                mcbtRun = run;
+                return null;
+            }
+        } catch (Throwable t) {
+            TorchSupport.failed(t);
+        }
+        return AIWorkerState.IDLE;
     }
 
     @Unique

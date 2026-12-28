@@ -54,8 +54,26 @@ public final class TorchSupport {
         return run(TorchPlanner.planInside(level, box, pos -> true, from));
     }
 
+    /** 完成後: 設計図に無くて、外しても暗くならない松明を外す。 */
+    public static Run planPrune(Level level, TorchPlanner.Box box, Blueprint blueprint, BlockPos min, BlockPos from) {
+        Map<BlockPos, BlockInfo> info = blueprint.getBlockInfoAsMap();
+        Predicate<BlockPos> airInBlueprint = pos -> {
+            BlockInfo bi = info.get(pos.subtract(min));
+            return bi != null && bi.getState().isAir();
+        };
+        List<BlockPos> targets = TorchPruner.plan(level, box, airInBlueprint, from, Config.LIGHT_THRESHOLD.get(),
+                Config.MAX_REMOVALS_PER_RUN.get());
+        if (targets.isEmpty()) return null;
+        List<TorchTask.Target> list = new java.util.ArrayList<>();
+        for (BlockPos t : targets) list.add(new TorchTask.Target(t, true));
+        return new Run(new TorchTask(list));
+    }
+
     private static Run run(List<BlockPos> targets) {
-        return targets.isEmpty() ? null : new Run(new TorchTask(targets));
+        if (targets.isEmpty()) return null;
+        List<TorchTask.Target> list = new java.util.ArrayList<>();
+        for (BlockPos t : targets) list.add(new TorchTask.Target(t, false));
+        return new Run(new TorchTask(list));
     }
 
     public static boolean isDisabled() {
