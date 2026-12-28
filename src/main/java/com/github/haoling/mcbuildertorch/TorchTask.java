@@ -1,0 +1,94 @@
+package com.github.haoling.mcbuildertorch;
+
+import com.minecolonies.api.entity.citizen.AbstractEntityCitizen;
+import com.minecolonies.api.inventory.InventoryCitizen;
+import com.minecolonies.core.entity.pathfinding.navigation.EntityNavigationUtils;
+import java.util.List;
+import java.util.function.IntConsumer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+
+/** 建築士 1 回ぶんの「松明を置く作業」。決めた場所を、1 か所ずつ歩いて回る。 */
+final class TorchTask {
+    enum Result {
+        CONTINUE,
+        DONE
+    }
+
+    /** 状態を呼ぶ間隔（ティック）。AITarget の tickRate と合わせる。 */
+    static final int TICK_RATE = 5;
+
+    private final List<BlockPos> targets;
+    private int index;
+    private int walkSteps;
+    private int waitSteps;
+
+    TorchTask(List<BlockPos> targets) {
+        this.targets = targets;
+    }
+
+    boolean isEmpty() {
+        return targets.isEmpty();
+    }
+
+    Result step(AbstractEntityCitizen worker, IntConsumer requestTorches) {
+        Level level = worker.level();
+        if (index >= targets.size()) return Result.DONE;
+
+        BlockPos pos = targets.get(index);
+        if (!TorchPlanner.canPlace(level, pos)) {
+            next();
+            return Result.CONTINUE;
+        }
+
+        boolean free = Config.FREE_TORCHES.get();
+        if (!free && countTorches(worker.getInventoryCitizen()) == 0) {
+            requestTorches.accept(targets.size() - index);
+            if (++waitSteps > Config.WAIT_FOR_TORCH_SECONDS.get() * 20 / TICK_RATE) return Result.DONE;
+            return Result.CONTINUE;
+        }
+        waitSteps = 0;
+
+        if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
+            if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) next();
+            return Result.CONTINUE;
+        }
+
+        if (free || takeTorch(worker.getInventoryCitizen())) {
+            level.setBlock(pos, Blocks.TORCH.defaultBlockState(), 3);
+            level.playSound(null, pos, SoundEvents.WOOD_PLACE, SoundSource.BLOCKS, 1.0f, 1.0f);
+            worker.swing(InteractionHand.MAIN_HAND);
+        }
+        next();
+        return Result.CONTINUE;
+    }
+
+    private void next() {
+        index++;
+        walkSteps = 0;
+    }
+
+    private static int countTorches(InventoryCitizen inv) {
+        int n = 0;
+        for (int i = 0; i < inv.getSlots(); i++) {
+            ItemStack s = inv.getStackInSlot(i);
+            if (s.is(Items.TORCH)) n += s.getCount();
+        }
+        return n;
+    }
+
+    private static boolean takeTorch(InventoryCitizen inv) {
+        for (int i = 0; i < inv.getSlots(); i++) {
+            if (inv.getStackInSlot(i).is(Items.TORCH)) {
+                return !inv.extractItem(i, 1, false).isEmpty();
+            }
+        }
+        return false;
+    }
+}

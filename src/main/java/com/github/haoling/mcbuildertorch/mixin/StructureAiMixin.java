@@ -1,0 +1,149 @@
+package com.github.haoling.mcbuildertorch.mixin;
+
+import com.github.haoling.mcbuildertorch.Config;
+import com.github.haoling.mcbuildertorch.TorchState;
+import com.github.haoling.mcbuildertorch.TorchSupport;
+import com.ldtteam.structurize.blueprints.v1.Blueprint;
+import com.ldtteam.structurize.placement.StructurePlacer;
+import com.minecolonies.api.entity.ai.statemachine.AITarget;
+import com.minecolonies.api.entity.ai.statemachine.states.AIWorkerState;
+import com.minecolonies.api.entity.ai.statemachine.states.IAIState;
+import com.minecolonies.core.colony.buildings.AbstractBuildingStructureBuilder;
+import com.minecolonies.core.colony.jobs.AbstractJobStructure;
+import com.minecolonies.core.entity.ai.workers.AbstractEntityAIInteract;
+import com.minecolonies.core.entity.ai.workers.AbstractEntityAIStructure;
+import com.minecolonies.core.entity.ai.workers.builder.EntityAIStructureBuilder;
+import com.minecolonies.core.entity.ai.workers.util.BuildingProgressStage;
+import com.minecolonies.core.entity.ai.workers.util.BuildingStructureHandler;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Tuple;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/**
+ * 建築士（{@link EntityAIStructureBuilder}）の AI に、「松明を置く」状態を足す。
+ * 工事中は一定間隔で、完成のときは完成の直後に、その状態へ寄り道する。
+ * 失敗が続いたら、サーバーを守るため、この機能だけを止める。
+ */
+@Mixin(AbstractEntityAIStructure.class)
+public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B extends AbstractBuildingStructureBuilder>
+        extends AbstractEntityAIInteract<J, B> {
+    @Shadow
+    protected Tuple<StructurePlacer, BuildingStructureHandler<J, B>> structurePlacer;
+
+    @Unique
+    private TorchSupport.Run mcbtRun;
+    @Unique
+    private TorchSupport.Box mcbtFinishedBox;
+    @Unique
+    private Blueprint mcbtFinishedBlueprint;
+    @Unique
+    private long mcbtNextDuringCheck;
+
+    protected StructureAiMixin(J job) {
+        super(job);
+    }
+
+    @Inject(method = "<init>", at = @At("TAIL"))
+    private void mcbt$registerTargets(J job, CallbackInfo ci) {
+        if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
+        this.registerTargets(
+                new AITarget<IAIState>(TorchState.DURING, this::mcbt$stepDuring, TorchSupport.TICK_RATE),
+                new AITarget<IAIState>(TorchState.AFTER, this::mcbt$stepAfter, TorchSupport.TICK_RATE));
+    }
+
+    /** 工事の 1 歩ごとに呼ばれる。一定間隔で、暗い所を調べて、あれば寄り道する。 */
+    @Inject(method = "structureStep", at = @At("HEAD"), cancellable = true)
+    private void mcbt$beforeStructureStep(CallbackInfoReturnable<IAIState> cir) {
+        if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
+        if (!Config.DURING.get() || TorchSupport.isDisabled()) return;
+        if (structurePlacer == null || !structurePlacer.getB().hasBluePrint()) return;
+        BuildingProgressStage stage = structurePlacer.getB().getStage();
+        if (stage == null || stage == BuildingProgressStage.CLEAR || stage == BuildingProgressStage.CLEAR_WATER
+                || stage == BuildingProgressStage.REMOVE || stage == BuildingProgressStage.REMOVE_WATER) return;
+        long now = worker.level().getGameTime();
+        if (now < mcbtNextDuringCheck) return;
+        mcbtNextDuringCheck = now + Config.DURING_INTERVAL_SECONDS.get() * 20L;
+        try {
+            Blueprint bp = structurePlacer.getB().getBluePrint();
+            BlockPos min = structurePlacer.getB().getCenterPos().subtract(bp.getPrimaryBlockOffset());
+            TorchSupport.Box box = TorchSupport.box(min, bp.getSizeX(), bp.getSizeY(), bp.getSizeZ());
+            TorchSupport.Run run = TorchSupport.planDuring(worker.level(), box, bp, min, worker.blockPosition());
+            if (run != null) {
+                mcbtRun = run;
+                cir.setReturnValue(TorchState.DURING);
+            }
+        } catch (Throwable t) {
+            TorchSupport.failed(t);
+        }
+    }
+
+    /** 完成の処理に入るとき、枠と設計図を覚えておく（このあと structurePlacer は消される）。 */
+    @Inject(method = "completeBuild", at = @At("HEAD"))
+    private void mcbt$rememberStructure(CallbackInfoReturnable<IAIState> cir) {
+        mcbtFinishedBox = null;
+        mcbtFinishedBlueprint = null;
+        if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
+        if (structurePlacer == null || !structurePlacer.getB().hasBluePrint()) return;
+        try {
+            Blueprint bp = structurePlacer.getB().getBluePrint();
+            BlockPos min = structurePlacer.getB().getCenterPos().subtract(bp.getPrimaryBlockOffset());
+            mcbtFinishedBox = TorchSupport.box(min, bp.getSizeX(), bp.getSizeY(), bp.getSizeZ());
+        } catch (Throwable t) {
+            TorchSupport.failed(t);
+        }
+    }
+
+    /** 完成の処理が終わったら、待機に戻る代わりに、完成後の松明の状態へ進む。 */
+    @Inject(method = "completeBuild", at = @At("RETURN"), cancellable = true)
+    private void mcbt$afterComplete(CallbackInfoReturnable<IAIState> cir) {
+        mcbtNextDuringCheck = 0;
+        if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
+        TorchSupport.Box box = mcbtFinishedBox;
+        mcbtFinishedBox = null;
+        if (box == null || !Config.AFTER.get() || TorchSupport.isDisabled()) return;
+        try {
+            TorchSupport.Run run = TorchSupport.planAfter(worker.level(), box, worker.blockPosition());
+            if (run != null) {
+                mcbtRun = run;
+                cir.setReturnValue(TorchState.AFTER);
+            }
+        } catch (Throwable t) {
+            TorchSupport.failed(t);
+        }
+    }
+
+    @Unique
+    private IAIState mcbt$stepDuring() {
+        return mcbt$step(AIWorkerState.BUILDING_STEP);
+    }
+
+    @Unique
+    private IAIState mcbt$stepAfter() {
+        return mcbt$step(AIWorkerState.IDLE);
+    }
+
+    @Unique
+    private IAIState mcbt$step(IAIState next) {
+        TorchSupport.Run run = mcbtRun;
+        if (run == null) return next;
+        try {
+            if (run.step(worker, n -> checkIfRequestForItemExistOrCreateAsync(new ItemStack(Items.TORCH), n, 1))) {
+                mcbtRun = null;
+                return next;
+            }
+            return null; // 同じ状態のまま、次の tick でまた呼ばれる
+        } catch (Throwable t) {
+            TorchSupport.failed(t);
+            mcbtRun = null;
+            return next;
+        }
+    }
+}
