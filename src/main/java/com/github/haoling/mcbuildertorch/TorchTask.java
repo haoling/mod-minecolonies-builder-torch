@@ -24,6 +24,8 @@ final class TorchTask {
 
     /** 状態を呼ぶ間隔（ティック）。AITarget の tickRate と合わせる。 */
     static final int TICK_RATE = 5;
+    /** 歩いて着けないときに、手を伸ばせる水平の距離（ブロック）。 */
+    private static final double REACH = 8;
 
     /** 1 か所ぶんの作業。remove が真なら松明を外す。 */
     record Target(BlockPos pos, boolean remove) {}
@@ -98,15 +100,7 @@ final class TorchTask {
         }
         waitSteps = 0;
 
-        if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
-            if (++walkSteps > walkLimit(worker, pos)) {
-                skipped++;
-                skippedPositions.add(pos);
-                TorchSupport.info("松明の場所へ着けなかったので飛ばします（{}, {}, {}）", pos.getX(), pos.getY(), pos.getZ());
-                next();
-            }
-            return Result.CONTINUE;
-        }
+        if (!arrived(worker, pos)) return Result.CONTINUE;
 
         if (free || takeTorch(worker.getInventoryCitizen())) {
             placed++;
@@ -123,15 +117,7 @@ final class TorchTask {
             next();
             return Result.CONTINUE;
         }
-        if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
-            if (++walkSteps > walkLimit(worker, pos)) {
-                skipped++;
-                skippedPositions.add(pos);
-                TorchSupport.info("松明の場所へ着けなかったので飛ばします（{}, {}, {}）", pos.getX(), pos.getY(), pos.getZ());
-                next();
-            }
-            return Result.CONTINUE;
-        }
+        if (!arrived(worker, pos)) return Result.CONTINUE;
         removed++;
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
         level.playSound(null, pos, SoundEvents.WOOD_BREAK, SoundSource.BLOCKS, 1.0f, 1.0f);
@@ -148,6 +134,24 @@ final class TorchTask {
             rest = inv.insertItem(i, rest, false);
         }
         if (!rest.isEmpty()) Block.popResource(level, pos, rest);
+    }
+
+    /**
+     * 作業できる所まで来たか。時間切れなら、近くまで来ていれば、そこから手を伸ばす。
+     * 屋根の上などは歩いて着けないが、MineColonies の建築士も、水平に近ければ高さに関係なくブロックを置く。
+     * それでも遠ければ、その場所を飛ばす。
+     */
+    private boolean arrived(AbstractEntityCitizen worker, BlockPos pos) {
+        if (EntityNavigationUtils.walkToPos(worker, pos, 2, true)) return true;
+        if (++walkSteps <= walkLimit(worker, pos)) return false;
+        double dx = worker.getX() - (pos.getX() + 0.5);
+        double dz = worker.getZ() - (pos.getZ() + 0.5);
+        if (dx * dx + dz * dz <= REACH * REACH) return true;
+        skipped++;
+        skippedPositions.add(pos);
+        TorchSupport.info("松明の場所へ着けなかったので飛ばします（{}, {}, {}）", pos.getX(), pos.getY(), pos.getZ());
+        next();
+        return false;
     }
 
     /** 1 か所に着くまで待つ回数。基本の秒数に、最初の距離ぶん（1 秒に 3 ブロック）を足す。 */
