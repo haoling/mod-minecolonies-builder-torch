@@ -4,6 +4,7 @@
   "package": "com.github.haoling.mcbuildertorch.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "BuilderIdleMixin",
     "StructureAiMixin"
   ],
   "injectors": {

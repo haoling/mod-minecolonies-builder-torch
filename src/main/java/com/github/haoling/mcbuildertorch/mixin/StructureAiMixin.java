@@ -1,5 +1,6 @@
 package com.github.haoling.mcbuildertorch.mixin;
 
+import com.github.haoling.mcbuildertorch.AfterWork;
 import com.github.haoling.mcbuildertorch.Config;
 import com.github.haoling.mcbuildertorch.TorchPlanner;
 import com.github.haoling.mcbuildertorch.TorchState;
@@ -35,7 +36,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(AbstractEntityAIStructure.class)
 public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B extends AbstractBuildingStructureBuilder>
-        extends AbstractEntityAIInteract<J, B> {
+        extends AbstractEntityAIInteract<J, B> implements AfterWork {
     @Shadow
     protected Tuple<StructurePlacer, BuildingStructureHandler<J, B>> structurePlacer;
 
@@ -68,6 +69,11 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
 
     protected StructureAiMixin(J job) {
         super(job);
+    }
+
+    @Override
+    public boolean mcbt$hasAfterWork() {
+        return mcbtAfterPending;
     }
 
     @Inject(method = "<init>", at = @At("TAIL"))
