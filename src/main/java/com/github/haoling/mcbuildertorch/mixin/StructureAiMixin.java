@@ -51,6 +51,8 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     private Blueprint mcbtPruneBlueprint;
     @Unique
     private long mcbtNextDuringCheck;
+    @Unique
+    private long mcbtAfterDeadline;
 
     protected StructureAiMixin(J job) {
         super(job);
@@ -122,6 +124,8 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         if (!place && !prune) return;
         try {
             mcbtRun = place ? TorchSupport.planAfter(worker.level(), box, worker.blockPosition()) : null;
+            mcbtAfterDeadline = worker.level().getGameTime() + Config.AFTER_MAX_SECONDS.get() * 20L;
+            TorchSupport.info("完成後の作業を始めます（置く場所 {}、外す調査 {}）", mcbtRun == null ? "なし" : mcbtRun.summary(), prune);
             mcbtPruneBox = prune ? box : null;
             mcbtPruneBlueprint = prune ? bp : null;
             cir.setReturnValue(TorchState.AFTER);
@@ -138,9 +142,19 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     @Unique
     private IAIState mcbt$stepAfter() {
         // 置く作業 → 要らない松明を外す作業、の順に行う。
+        if (worker.level().getGameTime() > mcbtAfterDeadline) {
+            TorchSupport.info("完成後の作業が時間切れなので、あきらめて待機に戻ります（{}）",
+                    mcbtRun == null ? "実行中なし" : mcbtRun.summary());
+            mcbtRun = null;
+            mcbtPruneBox = null;
+            mcbtPruneBlueprint = null;
+            return AIWorkerState.IDLE;
+        }
         if (mcbtRun != null) {
+            TorchSupport.Run before = mcbtRun;
             IAIState s = mcbt$step(AIWorkerState.IDLE);
             if (s == null) return null;
+            TorchSupport.info("完成後の作業が終わりました（{}）", before.summary());
         }
         TorchPlanner.Box box = mcbtPruneBox;
         Blueprint bp = mcbtPruneBlueprint;
@@ -151,9 +165,11 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
             BlockPos min = new BlockPos(box.minX(), box.minY(), box.minZ());
             TorchSupport.Run run = TorchSupport.planPrune(worker.level(), box, bp, min, worker.blockPosition());
             if (run != null) {
+                TorchSupport.info("要らない松明を外します（{}）", run.summary());
                 mcbtRun = run;
                 return null;
             }
+            TorchSupport.info("外す松明はありませんでした");
         } catch (Throwable t) {
             TorchSupport.failed(t);
         }

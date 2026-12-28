@@ -32,9 +32,16 @@ final class TorchTask {
     private int index;
     private int walkSteps;
     private int waitSteps;
+    private int placed;
+    private int removed;
+    private int skipped;
 
     TorchTask(List<Target> targets) {
         this.targets = targets;
+    }
+
+    String summary() {
+        return "対象 " + targets.size() + "、置いた " + placed + "、外した " + removed + "、飛ばした " + skipped;
     }
 
     boolean isEmpty() {
@@ -62,11 +69,15 @@ final class TorchTask {
         waitSteps = 0;
 
         if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
-            if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) next();
+            if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) {
+                skipped++;
+                next();
+            }
             return Result.CONTINUE;
         }
 
         if (free || takeTorch(worker.getInventoryCitizen())) {
+            placed++;
             level.setBlock(pos, Blocks.TORCH.defaultBlockState(), 3);
             level.playSound(null, pos, SoundEvents.WOOD_PLACE, SoundSource.BLOCKS, 1.0f, 1.0f);
             worker.swing(InteractionHand.MAIN_HAND);
@@ -81,9 +92,13 @@ final class TorchTask {
             return Result.CONTINUE;
         }
         if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
-            if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) next();
+            if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) {
+                skipped++;
+                next();
+            }
             return Result.CONTINUE;
         }
+        removed++;
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
         level.playSound(null, pos, SoundEvents.WOOD_BREAK, SoundSource.BLOCKS, 1.0f, 1.0f);
         worker.swing(InteractionHand.MAIN_HAND);

@@ -28,6 +28,10 @@ public final class TorchSupport {
             this.task = task;
         }
 
+        public String summary() {
+            return task.summary();
+        }
+
         /** 作業が終わったら true。 */
         public boolean step(AbstractEntityCitizen worker, IntConsumer requestTorches) {
             return task.step(worker, requestTorches) == TorchTask.Result.DONE;
@@ -74,6 +78,10 @@ public final class TorchSupport {
         List<TorchTask.Target> list = new java.util.ArrayList<>();
         for (BlockPos t : targets) list.add(new TorchTask.Target(t, false));
         return new Run(new TorchTask(list));
+    }
+
+    public static void info(String fmt, Object... args) {
+        LOG.info(fmt, args);
     }
 
     public static boolean isDisabled() {
