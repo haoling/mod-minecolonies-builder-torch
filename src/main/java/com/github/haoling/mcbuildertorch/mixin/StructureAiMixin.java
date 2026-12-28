@@ -54,6 +54,8 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     @Unique
     private long mcbtAfterDeadline;
     @Unique
+    private boolean mcbtRemoving;
+    @Unique
     private final java.util.Set<Long> mcbtSkipped = new java.util.HashSet<>();
 
     protected StructureAiMixin(J job) {
@@ -75,6 +77,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         if (!Config.DURING.get() || TorchSupport.isDisabled()) return;
         if (structurePlacer == null || !structurePlacer.getB().hasBluePrint()) return;
         BuildingProgressStage stage = structurePlacer.getB().getStage();
+        if (stage == BuildingProgressStage.REMOVE || stage == BuildingProgressStage.REMOVE_WATER) mcbtRemoving = true;
         if (stage == null || stage == BuildingProgressStage.CLEAR || stage == BuildingProgressStage.CLEAR_WATER
                 || stage == BuildingProgressStage.REMOVE || stage == BuildingProgressStage.REMOVE_WATER) return;
         long now = worker.level().getGameTime();
@@ -101,6 +104,9 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         mcbtFinishedBox = null;
         mcbtFinishedBlueprint = null;
         mcbtSkipped.clear();
+        boolean removing = mcbtRemoving;
+        mcbtRemoving = false;
+        if (removing) return; // 解体の完了では、松明の後片付けをしない
         if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
         if (structurePlacer == null || !structurePlacer.getB().hasBluePrint()) return;
         try {
