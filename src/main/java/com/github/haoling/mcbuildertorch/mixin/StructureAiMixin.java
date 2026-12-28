@@ -56,6 +56,8 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     @Unique
     private boolean mcbtRemoving;
     @Unique
+    private boolean mcbtWasRemoving;
+    @Unique
     private final java.util.Set<Long> mcbtSkipped = new java.util.HashSet<>();
 
     protected StructureAiMixin(J job) {
@@ -104,9 +106,8 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         mcbtFinishedBox = null;
         mcbtFinishedBlueprint = null;
         mcbtSkipped.clear();
-        boolean removing = mcbtRemoving;
+        mcbtWasRemoving = mcbtRemoving;
         mcbtRemoving = false;
-        if (removing) return; // 解体の完了では、松明の後片付けをしない
         if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
         if (structurePlacer == null || !structurePlacer.getB().hasBluePrint()) return;
         try {
@@ -130,7 +131,8 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         mcbtFinishedBlueprint = null;
         if (box == null || TorchSupport.isDisabled()) return;
         boolean place = Config.AFTER.get();
-        boolean prune = Config.PRUNE.get() && bp != null;
+        // 解体のあとの空き地には、湧きを防ぐ松明を置く。ただし、設計図は、もう建っていないので、外す調査はしない。
+        boolean prune = Config.PRUNE.get() && bp != null && !mcbtWasRemoving;
         if (!place && !prune) return;
         try {
             mcbtRun = place ? TorchSupport.planAfter(worker.level(), box, worker.blockPosition()) : null;
