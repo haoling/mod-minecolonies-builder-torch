@@ -1,6 +1,7 @@
 package com.github.haoling.mcbuildertorch.mixin;
 
 import com.github.haoling.mcbuildertorch.Config;
+import com.github.haoling.mcbuildertorch.TorchPlanner;
 import com.github.haoling.mcbuildertorch.TorchState;
 import com.github.haoling.mcbuildertorch.TorchSupport;
 import com.ldtteam.structurize.blueprints.v1.Blueprint;
@@ -41,7 +42,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     @Unique
     private TorchSupport.Run mcbtRun;
     @Unique
-    private TorchSupport.Box mcbtFinishedBox;
+    private TorchPlanner.Box mcbtFinishedBox;
     @Unique
     private Blueprint mcbtFinishedBlueprint;
     @Unique
@@ -74,7 +75,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
         try {
             Blueprint bp = structurePlacer.getB().getBluePrint();
             BlockPos min = structurePlacer.getB().getCenterPos().subtract(bp.getPrimaryBlockOffset());
-            TorchSupport.Box box = TorchSupport.box(min, bp.getSizeX(), bp.getSizeY(), bp.getSizeZ());
+            TorchPlanner.Box box = TorchSupport.box(min, bp.getSizeX(), bp.getSizeY(), bp.getSizeZ());
             TorchSupport.Run run = TorchSupport.planDuring(worker.level(), box, bp, min, worker.blockPosition());
             if (run != null) {
                 mcbtRun = run;
@@ -106,7 +107,7 @@ public abstract class StructureAiMixin<J extends AbstractJobStructure<?, J>, B e
     private void mcbt$afterComplete(CallbackInfoReturnable<IAIState> cir) {
         mcbtNextDuringCheck = 0;
         if (!(((Object) this) instanceof EntityAIStructureBuilder)) return;
-        TorchSupport.Box box = mcbtFinishedBox;
+        TorchPlanner.Box box = mcbtFinishedBox;
         mcbtFinishedBox = null;
         if (box == null || !Config.AFTER.get() || TorchSupport.isDisabled()) return;
         try {
