@@ -35,6 +35,7 @@ final class TorchTask {
     private final List<Target> targets;
     private int index;
     private int walkSteps;
+    private int limitSteps;
     private int waitSteps;
     private int placed;
     private int removed;
@@ -98,7 +99,7 @@ final class TorchTask {
         waitSteps = 0;
 
         if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
-            if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) {
+            if (++walkSteps > walkLimit(worker, pos)) {
                 skipped++;
                 skippedPositions.add(pos);
                 TorchSupport.info("松明の場所へ着けなかったので飛ばします（{}, {}, {}）", pos.getX(), pos.getY(), pos.getZ());
@@ -123,7 +124,7 @@ final class TorchTask {
             return Result.CONTINUE;
         }
         if (!EntityNavigationUtils.walkToPos(worker, pos, 2, true)) {
-            if (++walkSteps > Config.WALK_TIMEOUT_SECONDS.get() * 20 / TICK_RATE) {
+            if (++walkSteps > walkLimit(worker, pos)) {
                 skipped++;
                 skippedPositions.add(pos);
                 TorchSupport.info("松明の場所へ着けなかったので飛ばします（{}, {}, {}）", pos.getX(), pos.getY(), pos.getZ());
@@ -147,6 +148,15 @@ final class TorchTask {
             rest = inv.insertItem(i, rest, false);
         }
         if (!rest.isEmpty()) Block.popResource(level, pos, rest);
+    }
+
+    /** 1 か所に着くまで待つ回数。基本の秒数に、最初の距離ぶん（1 秒に 3 ブロック）を足す。 */
+    private int walkLimit(AbstractEntityCitizen worker, BlockPos pos) {
+        if (walkSteps == 1) {
+            double dist = Math.sqrt(worker.blockPosition().distSqr(pos));
+            limitSteps = (int) ((Config.WALK_TIMEOUT_SECONDS.get() + dist / 3.0) * 20 / TICK_RATE);
+        }
+        return limitSteps;
     }
 
     private void next() {
